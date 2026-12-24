@@ -20,6 +20,7 @@ enum MainTab: String, CaseIterable, Identifiable {
 
 struct MainTabView: View {
     @Environment(AppStore.self) private var store
+    @Namespace private var dockNamespace
     @State private var selectedTab: MainTab = .bookshelf
     @State private var showReader: Bool = false
 
@@ -88,6 +89,7 @@ struct MainTabView: View {
                         if isSelected {
                             Capsule()
                                 .fill(MoliTheme.crimsonSoft)
+                                .matchedGeometryEffect(id: "dockPill", in: dockNamespace)
                         }
                     }
                 }

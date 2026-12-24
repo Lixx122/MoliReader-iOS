@@ -42,6 +42,46 @@ struct TypographyPanel: View {
                         }
                     }
 
+                    // Brightness Stepper
+                    stepperRow(
+                        title: "阅读亮度",
+                        valueText: "\(Int(store.settings.brightness * 100))%",
+                        onMinus: {
+                            store.settings.brightness = max(0.1, (store.settings.brightness - 0.1).rounded(toPlaces: 1))
+                            UIScreen.main.brightness = CGFloat(store.settings.brightness)
+                            store.save()
+                        },
+                        onPlus: {
+                            store.settings.brightness = min(1.0, (store.settings.brightness + 0.1).rounded(toPlaces: 1))
+                            UIScreen.main.brightness = CGFloat(store.settings.brightness)
+                            store.save()
+                        }
+                    )
+
+                    // Font Family Picker (苹方 / 宋体 / 楷体)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("字体")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 8) {
+                            ForEach(FontFamilyOption.allCases) { family in
+                                let active = store.settings.fontFamily == family
+                                Button {
+                                    store.settings.fontFamily = family
+                                    store.save()
+                                } label: {
+                                    Text(family.displayName)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(active ? .white : .primary)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 36)
+                                        .background(active ? MoliTheme.crimson : Color.gray.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
                     // 4 Discrete Font Weight Buttons (Rule 5)
                     VStack(alignment: .leading, spacing: 6) {
                         Text("字重")
@@ -258,27 +298,29 @@ struct TOCPanel: View {
                     .padding(.leading, 8)
             }
 
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 6) {
-                    if tab == 0 {
-                        ForEach(book.chapters) { ch in
-                            Button {
-                                onSelectChapter(ch.index)
-                            } label: {
-                                HStack {
-                                    Text(ch.title)
-                                        .font(.system(size: 14, weight: ch.index == currentChapterIndex ? .bold : .regular))
-                                        .foregroundStyle(ch.index == currentChapterIndex ? MoliTheme.crimson : .primary)
-                                        .lineLimit(1)
-                                    Spacer()
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        if tab == 0 {
+                            ForEach(book.chapters) { ch in
+                                Button {
+                                    onSelectChapter(ch.index)
+                                } label: {
+                                    HStack {
+                                        Text(ch.title)
+                                            .font(.system(size: 14, weight: ch.index == currentChapterIndex ? .bold : .regular))
+                                            .foregroundStyle(ch.index == currentChapterIndex ? MoliTheme.crimson : .primary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                    }
+                                    .padding(.vertical, 10)
+                                    .padding(.horizontal, 8)
                                 }
-                                .padding(.vertical, 10)
-                                .padding(.horizontal, 8)
+                                .buttonStyle(.plain)
+                                .id(ch.index)
+                                Divider()
                             }
-                            .buttonStyle(.plain)
-                            Divider()
-                        }
-                    } else {
+                        } else {
                         let bookMarks = store.bookmarks.filter { $0.bookId == book.id }
                         if bookMarks.isEmpty {
                             Text("本书暂无书签，点击右上角书签图标即可添加")
@@ -306,6 +348,12 @@ struct TOCPanel: View {
                                 Divider()
                             }
                         }
+                        }
+                    }
+                }
+                .onAppear {
+                    if tab == 0 {
+                        proxy.scrollTo(currentChapterIndex, anchor: .center)
                     }
                 }
             }

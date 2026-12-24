@@ -67,3 +67,21 @@ extension View {
         modifier(LiquidGlassModifier(cornerRadius: cornerRadius, reduceTransparency: reduceTransparency, isDark: isDark))
     }
 }
+
+/// P2-9: 0ms Tactile press feedback (apple-design + csuyincs Tactile archetype)
+struct TactileButtonStyle: ButtonStyle {
+    var scale: CGFloat = 0.97
+    var haptic: Bool = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, pressed in
+                if pressed && haptic {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            }
+    }
+}

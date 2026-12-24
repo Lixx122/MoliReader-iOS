@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import UIKit
 import CoreText
 
@@ -29,9 +30,7 @@ enum PaginationEngine {
             let path = CGPath(rect: pathRect, transform: nil)
             let frame = CTFramesetterCreateFrame(framesetter, CFRange(location: currentIndex, length: 0), path, nil)
             let visibleRange = CTFrameGetVisibleStringRange(frame)
-            if visibleRange.length <= 0 {
-                break
-            }
+            if visibleRange.length <= 0 { break }
             let nsRange = NSRange(location: visibleRange.location, length: visibleRange.length)
             let pageText = (attr.string as NSString).substring(with: nsRange)
             slices.append(PageSlice(pageIndex: pageIdx, range: nsRange, text: pageText))
@@ -51,17 +50,18 @@ enum PaginationEngine {
                 return page.pageIndex
             }
         }
-        return max(0, min(pages.count - 1, 0))
+        return 0
     }
 
     static func makeAttributedString(text: String, settings: ReaderSettings) -> NSAttributedString {
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = CGFloat(settings.lineSpacing)
         paragraph.paragraphSpacing = CGFloat(settings.paragraphSpacing)
+        paragraph.firstLineHeadIndent = CGFloat(settings.fontSize * 2.0)
         paragraph.lineBreakMode = .byCharWrapping
         paragraph.alignment = .justified
 
-        let font = UIFont.systemFont(ofSize: CGFloat(settings.fontSize), weight: settings.fontWeight.uiFontWeight)
+        let font = settings.fontFamily.uiFont(size: CGFloat(settings.fontSize), weight: settings.fontWeight.uiFontWeight)
         let attrs: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: settings.theme.uiTextColor,
@@ -69,5 +69,27 @@ enum PaginationEngine {
             .paragraphStyle: paragraph
         ]
         return NSAttributedString(string: text, attributes: attrs)
+    }
+}
+
+/// P0-2: Pixel-perfect NSAttributedString renderer matching PaginationEngine 1:1 (paragraphSpacing, justified, 2em indent).
+struct CoreTextPageView: UIViewRepresentable {
+    let text: String
+    let settings: ReaderSettings
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.isEditable = false
+        tv.isSelectable = false
+        tv.isScrollEnabled = false
+        tv.backgroundColor = .clear
+        tv.textContainerInset = .zero
+        tv.textContainer.lineFragmentPadding = 0
+        tv.isUserInteractionEnabled = false
+        return tv
+    }
+
+    func updateUIView(_ uiView: UITextView, context: Context) {
+        uiView.attributedText = PaginationEngine.makeAttributedString(text: text, settings: settings)
     }
 }

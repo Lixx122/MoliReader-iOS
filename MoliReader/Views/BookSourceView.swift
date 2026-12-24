@@ -88,9 +88,18 @@ struct BookSourceView: View {
                 .padding(.bottom, 100)
             }
 
-            if showAddPanel {
-                addSourceOverlay
-                    .transition(.opacity)
+            ZStack {
+                if showAddPanel {
+                    Color.black.opacity(0.28)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.18)) { showAddPanel = false }
+                        }
+
+                    addSourceCard
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                }
             }
         }
     }
@@ -116,29 +125,35 @@ struct BookSourceView: View {
                     .font(.system(size: 11, weight: .medium).monospacedDigit())
                     .foregroundStyle(src.lastPingOK == true ? .green : MoliTheme.crimson)
             }
+            Button {
+                Task {
+                    let logs = await BookSourceEngine.dryRun(source: src)
+                    statusMessage = "【\(src.bookSourceName) 三步试跑】\n" + logs.joined(separator: "\n")
+                }
+            } label: {
+                Image(systemName: "play.circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(MoliTheme.crimson)
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("试跑书源")
             Button(role: .destructive) {
                 store.bookSources.removeAll { $0.id == src.id }
                 store.save()
             } label: {
                 Image(systemName: "trash")
-                    .font(.system(size: 14))
+                    .font(.system(size: 15))
                     .foregroundStyle(MoliTheme.inkSecondary)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 44, height: 44)
             }
+            .accessibilityLabel("删除书源")
         }
         .padding(14)
         .background(MoliTheme.surfaceLight, in: RoundedRectangle(cornerRadius: 16))
     }
 
-    private var addSourceOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.28)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.18)) { showAddPanel = false }
-                }
-
-            VStack(alignment: .leading, spacing: 14) {
+    private var addSourceCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("导入 Legado 3.0 书源 JSON")
                         .font(.system(size: 17, weight: .bold))
@@ -190,10 +205,9 @@ struct BookSourceView: View {
                     .background(MoliTheme.crimson, in: Capsule())
                 }
             }
-            .padding(20)
-            .liquidGlass(cornerRadius: 24, reduceTransparency: store.settings.reduceTransparency)
-            .padding(.horizontal, 20)
-        }
+        .padding(20)
+        .liquidGlass(cornerRadius: 24, reduceTransparency: store.settings.reduceTransparency)
+        .padding(.horizontal, 20)
     }
 
     private func runBatchPing() {

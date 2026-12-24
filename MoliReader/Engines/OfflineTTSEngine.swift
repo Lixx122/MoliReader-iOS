@@ -14,6 +14,7 @@ final class OfflineTTSEngine: NSObject, AVSpeechSynthesizerDelegate {
 
     private let synthesizer = AVSpeechSynthesizer()
     private var sleepTimer: Timer?
+    private var remoteConfigured = false
     var onChapterFinished: (() -> Void)?
 
     override init() {
@@ -24,6 +25,7 @@ final class OfflineTTSEngine: NSObject, AVSpeechSynthesizerDelegate {
     func start(text: String, title: String, author: String, rate: Float) {
         self.rate = rate
         configureAudioSession()
+        configureRemoteCommands()
         updateNowPlaying(title: title, author: author, playing: true)
 
         synthesizer.stopSpeaking(at: .immediate)
@@ -86,6 +88,33 @@ final class OfflineTTSEngine: NSObject, AVSpeechSynthesizerDelegate {
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         try? session.setActive(true)
+    }
+
+    /// P1-8: Register MPRemoteCommandCenter for lockscreen & headphone controls.
+    private func configureRemoteCommands() {
+        guard !remoteConfigured else { return }
+        remoteConfigured = true
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.isPaused == true { self?.togglePause() }
+            }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                if self?.isSpeaking == true && self?.isPaused == false { self?.togglePause() }
+            }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.togglePause() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.onChapterFinished?() }
+            return .success
+        }
     }
 
     private func updateNowPlaying(title: String, author: String, playing: Bool) {

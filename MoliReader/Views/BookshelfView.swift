@@ -65,10 +65,19 @@ struct BookshelfView: View {
                 .padding(.bottom, 100)
             }
 
-            // Non-scaling 1:1 Overlay for Global Search (Rule 2)
-            if showSearchOverlay {
-                globalSearchOverlay
-                    .transition(.opacity)
+            // Non-scaling 1:1 Overlay for Global Search (Rule 2 + Smooth Card Micro-Scale)
+            ZStack {
+                if showSearchOverlay {
+                    Color.black.opacity(0.28)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                        .onTapGesture {
+                            withAnimation(.easeOut(duration: 0.18)) { showSearchOverlay = false }
+                        }
+
+                    globalSearchCard
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                }
             }
         }
     }
@@ -140,12 +149,20 @@ struct BookshelfView: View {
                         )
                     )
                     .aspectRatio(0.72, contentMode: .fit)
+                    .overlay(alignment: .leading) {
+                        Rectangle()
+                            .fill(.white.opacity(0.22))
+                            .frame(width: 4)
+                            .padding(.leading, 8)
+                    }
                     .overlay(alignment: .topLeading) {
                         Text(book.title)
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(.white)
                             .lineLimit(3)
-                            .padding(10)
+                            .padding(.leading, 16)
+                            .padding(.trailing, 10)
+                            .padding(.top, 12)
                     }
                     .overlay(alignment: .bottomTrailing) {
                         Text("\(Int(book.progressFraction * 100))%")
@@ -156,6 +173,7 @@ struct BookshelfView: View {
                             .background(.black.opacity(0.32), in: Capsule())
                             .padding(8)
                     }
+                    .shadow(color: Color(hex: book.coverTintHex).opacity(0.22), radius: 8, x: 0, y: 4)
 
                 Text(book.title)
                     .font(.system(size: 13, weight: .semibold))
@@ -167,18 +185,23 @@ struct BookshelfView: View {
                     .lineLimit(1)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactileButtonStyle())
+        .contextMenu {
+            Button {
+                store.resplitChapters(bookId: book.id)
+            } label: {
+                Label("智能重新分章", systemImage: "text.alignleft")
+            }
+            Button(role: .destructive) {
+                store.deleteBook(id: book.id)
+            } label: {
+                Label("从书架移除", systemImage: "trash")
+            }
+        }
     }
 
-    private var globalSearchOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.28)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.18)) { showSearchOverlay = false }
-                }
-
-            VStack(spacing: 14) {
+    private var globalSearchCard: some View {
+        VStack(spacing: 14) {
                 HStack(spacing: 10) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(MoliTheme.crimson)
@@ -248,9 +271,8 @@ struct BookshelfView: View {
                     .frame(maxHeight: 360)
                 }
             }
-            .padding(18)
-            .liquidGlass(cornerRadius: 24, reduceTransparency: store.settings.reduceTransparency)
-            .padding(.horizontal, 18)
-        }
+        .padding(18)
+        .liquidGlass(cornerRadius: 24, reduceTransparency: store.settings.reduceTransparency)
+        .padding(.horizontal, 18)
     }
 }

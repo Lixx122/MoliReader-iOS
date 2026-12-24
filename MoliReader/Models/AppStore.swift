@@ -13,13 +13,17 @@ final class AppStore {
 
     var activeBookId: UUID? = nil
 
-    private let saveURL: URL
+    private let rootDir: URL
+    private let metaURL: URL
+    private let booksDir: URL
+    private var saveTask: Task<Void, Never>? = nil
 
     init() {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
-        let dir = docs.appendingPathComponent("MoliReader", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.saveURL = dir.appendingPathComponent("state.json")
+        self.rootDir = docs.appendingPathComponent("MoliReader", isDirectory: true)
+        self.metaURL = rootDir.appendingPathComponent("library.json")
+        self.booksDir = rootDir.appendingPathComponent("books", isDirectory: true)
+        try? FileManager.default.createDirectory(at: booksDir, withIntermediateDirectories: true)
         load()
         if books.isEmpty {
             seedDemoLibrary()
@@ -31,10 +35,23 @@ final class AppStore {
         return books.first(where: { $0.id == id })
     }
 
-    // MARK: - Persistence
+    // MARK: - P0-1 Split Persistence (Lightweight Metadata + Per-Book Content Files + Debounced Background Save)
 
-    private struct Snapshot: Codable {
-        var books: [Book]
+    private struct BookMeta: Codable {
+        var id: UUID
+        var title: String
+        var author: String
+        var format: String
+        var coverTintHex: UInt
+        var addedAt: Date
+        var lastReadAt: Date
+        var currentChapterIndex: Int
+        var currentCharOffset: Int
+        var totalReadSeconds: Int
+    }
+
+    private struct LibrarySnapshot: Codable {
+        var bookMetas: [BookMeta]
         var settings: ReaderSettings
         var bookmarks: [Bookmark]
         var replaceRules: [ReplaceRule]
@@ -43,30 +60,98 @@ final class AppStore {
     }
 
     func save() {
-        let snap = Snapshot(
-            books: books,
+        scheduleMetadataSave()
+    }
+
+    private func scheduleMetadataSave() {
+        saveTask?.cancel()
+        let snap = LibrarySnapshot(
+            bookMetas: books.map {
+                BookMeta(
+                    id: $0.id, title: $0.title, author: $0.author, format: $0.format,
+                    coverTintHex: $0.coverTintHex, addedAt: $0.addedAt, lastReadAt: $0.lastReadAt,
+                    currentChapterIndex: $0.currentChapterIndex, currentCharOffset: $0.currentCharOffset,
+                    totalReadSeconds: $0.totalReadSeconds
+                )
+            },
             settings: settings,
             bookmarks: bookmarks,
             replaceRules: replaceRules,
             bookSources: bookSources,
             dailyStats: dailyStats
         )
-        if let data = try? JSONEncoder().encode(snap) {
-            try? data.write(to: saveURL, options: .atomic)
+        let targetURL = metaURL
+        saveTask = Task.detached(priority: .utility) {
+            try? await Task.sleep(nanoseconds: 300_000_000) // 300ms debounce
+            guard !Task.isCancelled else { return }
+            if let data = try? JSONEncoder().encode(snap) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
         }
     }
 
+    private func saveChapters(bookId: UUID, chapters: [Chapter]) {
+        let url = booksDir.appendingPathComponent("\(bookId.uuidString).json")
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(chapters) {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+
+    private func loadChapters(bookId: UUID) -> [Chapter] {
+        let url = booksDir.appendingPathComponent("\(bookId.uuidString).json")
+        guard let data = try? Data(contentsOf: url),
+              let chs = try? JSONDecoder().decode([Chapter].self, from: data) else {
+            return []
+        }
+        return chs
+    }
+
     private func load() {
-        guard let data = try? Data(contentsOf: saveURL),
-              let snap = try? JSONDecoder().decode(Snapshot.self, from: data) else {
+        guard let data = try? Data(contentsOf: metaURL),
+              let snap = try? JSONDecoder().decode(LibrarySnapshot.self, from: data) else {
             return
         }
-        self.books = snap.books
         self.settings = snap.settings
         self.bookmarks = snap.bookmarks
         self.replaceRules = snap.replaceRules
         self.bookSources = snap.bookSources
         self.dailyStats = snap.dailyStats
+        self.books = snap.bookMetas.map { m in
+            let chapters = loadChapters(bookId: m.id)
+            return Book(
+                id: m.id, title: m.title, author: m.author, format: m.format,
+                coverTintHex: m.coverTintHex, addedAt: m.addedAt, lastReadAt: m.lastReadAt,
+                chapters: chapters, currentChapterIndex: m.currentChapterIndex,
+                currentCharOffset: m.currentCharOffset, totalReadSeconds: m.totalReadSeconds
+            )
+        }
+    }
+
+    // MARK: - Book Operations
+
+    func deleteBook(id: UUID) {
+        books.removeAll { $0.id == id }
+        bookmarks.removeAll { $0.bookId == id }
+        let url = booksDir.appendingPathComponent("\(id.uuidString).json")
+        try? FileManager.default.removeItem(at: url)
+        save()
+    }
+
+    func resplitChapters(bookId: UUID) {
+        guard let idx = books.firstIndex(where: { $0.id == bookId }) else { return }
+        let oldBook = books[idx]
+        let oldGlobal = (oldBook.chapters.indices.contains(oldBook.currentChapterIndex)
+            ? oldBook.chapters[oldBook.currentChapterIndex].globalStartOffset : 0) + oldBook.currentCharOffset
+        let merged = oldBook.chapters.map { "\($0.title)\n\n\($0.content)" }.joined(separator: "\n\n")
+        let newChapters = TXTChapterParser.splitChapters(text: merged)
+        let migrated = TXTChapterParser.migratePosition(oldGlobalOffset: oldGlobal, newChapters: newChapters)
+        books[idx].chapters = newChapters
+        books[idx].currentChapterIndex = migrated.chapterIndex
+        books[idx].currentCharOffset = migrated.charOffset
+        saveChapters(bookId: bookId, chapters: newChapters)
+        save()
     }
 
     // MARK: - Reading Progress & Stats
@@ -147,8 +232,24 @@ final class AppStore {
             chapters: chapters
         )
         books.insert(book, at: 0)
+        saveChapters(bookId: book.id, chapters: chapters)
         save()
         return book
+    }
+
+    var currentStreakDays: Int {
+        let cal = Calendar.current
+        var streak = 0
+        for offset in 0..<365 {
+            guard let d = cal.date(byAdding: .day, value: -offset, to: Date()) else { break }
+            let key = Self.todayKey(for: d)
+            if (dailyStats[key]?.readSeconds ?? 0) >= 60 {
+                streak += 1
+            } else if offset > 0 {
+                break
+            }
+        }
+        return streak
     }
 
     static func todayKey(for date: Date = Date()) -> String {
@@ -158,7 +259,7 @@ final class AppStore {
         return f.string(from: date)
     }
 
-    // MARK: - Demo Seed (Purely Local Sample)
+    // MARK: - Demo Seed
 
     private func seedDemoLibrary() {
         let sampleText = """
@@ -198,13 +299,13 @@ final class AppStore {
             totalReadSeconds: 1320
         )
         books = [demoBook]
+        saveChapters(bookId: demoBook.id, chapters: chapters)
 
         replaceRules = [
             ReplaceRule(name: "去除多余空行", pattern: "\n{3,}", replacement: "\n\n", isRegex: true, isEnabled: true, ttsOnly: false),
             ReplaceRule(name: "听书朗读优化（破折号停顿）", pattern: "——", replacement: "，", isRegex: false, isEnabled: true, ttsOnly: true)
         ]
 
-        // Seed 7-day sample local stats so Stats view looks alive immediately
         let cal = Calendar.current
         let sampleMins = [22, 35, 18, 42, 28, 15, 24]
         for (i, mins) in sampleMins.enumerated() {

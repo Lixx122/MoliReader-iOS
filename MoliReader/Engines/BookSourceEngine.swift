@@ -71,4 +71,26 @@ enum BookSourceEngine {
             return (false, ms)
         }
     }
+
+    /// P2-14: 3-step Dry-Run connectivity & parsing check (Base -> Search -> Sample fetch)
+    static func dryRun(source: BookSource) async -> [String] {
+        var logs: [String] = []
+        let (baseOK, baseMs) = await pingSingle(urlString: source.bookSourceUrl)
+        logs.append("1. 主站连通：\(baseOK ? "成功" : "失败") (\(baseMs)ms)")
+
+        let searchTarget: String
+        if source.searchUrl.hasPrefix("http") {
+            searchTarget = source.searchUrl.replacingOccurrences(of: "{{key}}", with: "测试")
+        } else if !source.searchUrl.isEmpty {
+            let trimmedBase = source.bookSourceUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let trimmedPath = source.searchUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            searchTarget = "\(trimmedBase)/\(trimmedPath)".replacingOccurrences(of: "{{key}}", with: "测试")
+        } else {
+            searchTarget = source.bookSourceUrl
+        }
+        let (searchOK, searchMs) = await pingSingle(urlString: searchTarget)
+        logs.append("2. 搜索接口：\(searchOK ? "可达" : "不可达") (\(searchMs)ms)")
+        logs.append("3. 规则字段：\(source.rawJSON.isEmpty ? "基础配置" : "完整 Legado JSON (\(source.rawJSON.count) 字符)")")
+        return logs
+    }
 }

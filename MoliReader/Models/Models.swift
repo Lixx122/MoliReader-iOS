@@ -133,6 +133,33 @@ enum FontWeightOption: Int, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum FontFamilyOption: String, Codable, CaseIterable, Identifiable {
+    case pingFang = "pingFang"
+    case songti = "songti"
+    case kaiti = "kaiti"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .pingFang: return "苹方"
+        case .songti: return "宋体"
+        case .kaiti: return "楷体"
+        }
+    }
+
+    func uiFont(size: CGFloat, weight: UIFont.Weight) -> UIFont {
+        switch self {
+        case .pingFang:
+            return UIFont.systemFont(ofSize: size, weight: weight)
+        case .songti:
+            return UIFont(name: "Songti SC", size: size) ?? UIFont.systemFont(ofSize: size, weight: weight)
+        case .kaiti:
+            return UIFont(name: "Kaiti SC", size: size) ?? UIFont.systemFont(ofSize: size, weight: weight)
+        }
+    }
+}
+
 // MARK: - Reader Settings
 
 struct ReaderSettings: Codable, Equatable {
@@ -143,6 +170,8 @@ struct ReaderSettings: Codable, Equatable {
     var horizontalMargin: Double = 22.0    // 12...44 step 2
     var verticalMargin: Double = 16.0      // 8...40 step 2
     var fontWeight: FontWeightOption = .regular
+    var fontFamily: FontFamilyOption = .pingFang
+    var brightness: Double = 0.65          // 0.1...1.0 step 0.1
     var headerOffsetY: Double = 0.0        // -6...28 step 2
     var footerOffsetY: Double = 0.0        // -6...28 step 2
     var showHeader: Bool = true
